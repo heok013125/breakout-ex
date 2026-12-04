@@ -1,4 +1,4 @@
-# == 도구 가져오기 ==
+# == 필요한 도구들 가져오기 ==
 # 시간 재기(time), 무작위 숫자(random)
 import time, random
 # 라즈베리파이 핀 사용 도구
@@ -15,18 +15,18 @@ W = H = 240
 FPS = 20
 
 # == 화면 연결 ==
-# 화면에게 "너한테 말하는 거야"라고 알려주는 선
+# SPI 통신을 위한 cs핀으로 보드의 CE0 핀을 설정
 cs  = digitalio.DigitalInOut(board.CE0)
-# 지금 보내는 게 명령인지 그림인지 알려주는 선
+# 25번 핀을 디지털 입출력 핀으로 연결 / 지금 보내는 게 명령인지 데이터(그림)인지 알려줌
 dc  = digitalio.DigitalInOut(board.D25)
-# 화면을 처음 상태로 리셋하는 선
+# 24번 핀을 리셋 신호 제어용으로 설정
 rst = digitalio.DigitalInOut(board.D24)
 
-# 백라이트(화면 뒤 조명) 선
+# 백라이트
 bl = digitalio.DigitalInOut(board.D26)
-# 이 선은 내보내는 용도로 사용
+# 전기를 내보내는 용도로 사용 
 bl.switch_to_output()
-# 조명 켜기
+# 백라이트 켜기
 bl.value = True
 
 # 화면이랑 대화하는 통로(SPI) 열기
@@ -41,7 +41,7 @@ def btn(pin):
     d = digitalio.DigitalInOut(pin)
     # 읽는 용도
     d.direction = digitalio.Direction.INPUT
-    # 안 누를 때는 True가 되게 하기0
+    # 안 누를 때는 True가 되게 하기
     d.pull = digitalio.Pull.UP
     return d
 
@@ -79,20 +79,20 @@ def center_text(y, text, font=None, fill=(255, 255, 255)):
     draw.text(((W - w) / 2, y), text, font=font, fill=fill)
 
 # == 테두리 바 설정 (4, 5라운드 전용) ==
-# 바가 다니는 길은 화면 가장자리에서 12칸 안쪽의 네모 모양 길
+# Margin(가장자리) / 바가 다니는 길은 화면 가장자리에서 12칸 안쪽의 네모 모양 길
 M = 12
-# 길 한 변의 길이 (216)
-SIDE = W - 2 * M
-# 길 한 바퀴의 길이 (864)
+# Side(변) / 길 한 변의 길이 (=216)
+SIDE =  W - 2 * M
+# Perimeter(둘레) / 길 한 바퀴의 길이 (=864)
 PERIM = 4 * SIDE
-# 변마다 공이 바에서 멀어지는 방향 (위쪽 변: 아래로 +1 / 오른쪽 변: 왼쪽으로 -1 / 아래쪽 변: 위로 -1 / 왼쪽 변: 오른쪽으로 +1)
-AWAY = [1, -1, -1, 1]
-# 변마다 바가 화면에서 움직이는 방향 (위쪽 변: 오른쪽 +1 / 오른쪽 변: 아래 +1 / 아래쪽 변: 왼쪽 -1 / 왼쪽 변: 위 -1)
-TANG = [1, 1, -1, -1]
+# 변마다 공이 바에서 멀어지는 방향 (위쪽 변: 아래 +1 / 오른쪽 변: 왼쪽 -1 / 아래쪽 변: 위 -1 / 왼쪽 변: 오른쪽 +1)
+INWARD = [1, -1, -1, 1]
+# Clockwise Direction / 시계 방향으로 돌 때 각 변에서 움직이는 방향 (위쪽 변: 오른쪽 +1 / 오른쪽 변: 아래 +1 / 아래쪽 변: 왼쪽 -1 / 왼쪽 변: 위 -1) 
+CW_DIR = [1, 1, -1, -1]
 
 # 길 위의 거리 s를 화면 좌표 (x, y)로 바꾸는 함수
 # s=0은 왼쪽 위 모서리, 시계 방향으로 갈수록 s가 커짐
-# 위쪽 변(0) → 오른쪽 변(1) → 아래쪽 변(2) → 왼쪽 변(3)
+# 위쪽 변(0) > 오른쪽 변(1) > 아래쪽 변(2) > 왼쪽 변(3)
 def path_point(s):
     # 한 바퀴 넘어가면 처음으로 돌아오게
     s = s % PERIM
@@ -100,22 +100,22 @@ def path_point(s):
     e = int(s // SIDE)
     # 그 변의 시작점에서 얼마나 갔는지
     t = s - e * SIDE
-    # 위쪽 변: 왼쪽 → 오른쪽
+    # 위쪽 변: 왼쪽 > 오른쪽
     if e == 0:
         return (M + t, M)
-    # 오른쪽 변: 위 → 아래
+    # 오른쪽 변: 위 > 아래
     elif e == 1:
         return (W - M, M + t)
-    # 아래쪽 변: 오른쪽 → 왼쪽
+    # 아래쪽 변: 오른쪽 > 왼쪽
     elif e == 2:
         return (W - M - t, H - M)
-    # 왼쪽 변: 아래 → 위
+    # 왼쪽 변: 아래 > 위
     else:
         return (M, H - M - t)
 
 # 테두리 바가 차지하는 네모들을 돌려주는 함수 ([(변 번호, (x1, y1, x2, y2)), ...])
 # s: 바 가운데의 거리, half: 바 길이의 절반
-# 모서리에 걸치면 변마다 네모가 하나씩 나와서 L자 모양이 됨
+# 모서리에 걸치면 변마다 네모가 하나씩 나와서 ㄱ자 모양이 됨
 def border_rects(s, half):
     # 결과를 담을 빈 상자
     rects = []
@@ -123,12 +123,15 @@ def border_rects(s, half):
     lo, hi = s - half, s + half
     # 구간들 (한 바퀴 이음새 0을 넘으면 두 조각으로 나눔)
     spans = []
+    # s가 위쪽 변에 존재하면서 왼쪽 위 모서리가 ㄱ자 모양이 될 때
     if lo < 0:
         spans.append((lo + PERIM, PERIM))
         spans.append((0, hi))
+    # s가 왼쪽 변에 존재하면서 왼쪽 위 모서리에 ㄱ자 모양이 될 때
     elif hi > PERIM:
         spans.append((lo, PERIM))
         spans.append((0, hi - PERIM))
+    # 그 외 경우
     else:
         spans.append((lo, hi))
     # 구간마다, 변마다 겹치는 부분을 네모로 만들기
@@ -156,10 +159,10 @@ ROW_COLORS = [(230, 80, 80), (240, 160, 60), (240, 220, 80), (90, 200, 120)]
 # == 라운드 설정표 ==
 # bars  : (x, y, 방향부호, 위치)
 #         방향부호 +1: 입력과 같은 방향 / -1: 반대 방향
-#         위치 "bottom": 아래 바 / "top": 위 바 / "border": 테두리 바
-#         테두리 바는 x 자리에 길 위의 거리 s를 넣음 (540 = 아래쪽 변 가운데, 108 = 위쪽 변 가운데)
-# launch: 공이 바 위에서 나올 때(처음 시작할 때, 놓친 뒤)의 속도 (바 앞쪽으로 똑바로 나감)
-# bar_half   : 바 길이의 절반 (80이면 전체 길이 160 / 테두리 라운드에서 108이면 한 변을 꽉 채움)
+#         위치 "bottom": 아래 바 / "top": 위 바 / "border": 테두리 바(4방향으로 모두 이동 가능한 바)
+#         테두리 바는 x 자리에 길 위의 거리 s를 넣음 (108 = 위쪽 변 가운데, 540 = 아래쪽 변 가운데)
+# launch     : 공의 속도
+# bar_half   : 바 길이의 절반 (80이면 전체 길이 160)
 # bar_speed  : 바가 한 번에 움직이는 칸 수
 # border     : True면 테두리 바 라운드 (벽 없이 사방이 뚫려 있음)
 # brick_top  : 벽돌 첫 줄이 시작하는 높이
@@ -167,13 +170,13 @@ ROW_COLORS = [(230, 80, 80), (240, 160, 60), (240, 220, 80), (90, 200, 120)]
 # brick_w/h  : 벽돌 하나의 가로/세로 크기
 # gap        : 벽돌 사이 간격
 # cols       : 한 줄에 들어가는 벽돌 칸 수 (벽돌 덩어리는 화면 가운데에 자동으로 맞춰짐)
-# hole       : 비워 둘 칸 범위 (시작칸, 끝칸). (4, 10)이면 4~9번 칸을 비움. None이면 안 비움
+# hole       : 벽돌 비워 둘 칸 범위 (시작칸, 끝칸). (4, 10)이면 4~9번 칸을 비움. None이면 안 비움
 # top_open   : True면 천장이 뚫려 있어서 위로 나간 공은 놓친 것
 STAGES = [
     {   # 1라운드: 바 1개, 공 1개
         "bars":  [(W // 2, H - 40, 1, "bottom")],
         "launch": 4.2,
-        "bar_half": 80, "bar_speed": 4, "border": False,
+        "bar_half": 40, "bar_speed": 4, "border": False,
         "brick_top": 30, "brick_rows": 4,
         "brick_w": 26, "brick_h": 12, "gap": 4, "cols": 8,
         "hole": None,
@@ -181,8 +184,8 @@ STAGES = [
     },
     {   # 2라운드: 위·아래 바 2개(같은 방향), 공 1개, 작은 벽돌을 가운데에 많이
         "bars":  [(W // 2, H - 40, 1, "bottom"), (W // 2, 40, 1, "top")],
-        "launch": 3.6,
-        "bar_half": 80, "bar_speed": 4, "border": False,
+        "launch": 3.0,
+        "bar_half": 40, "bar_speed": 4, "border": False,
         "brick_top": 91, "brick_rows": 6,
         "brick_w": 14, "brick_h": 8, "gap": 2, "cols": 8,
         "hole": None,
@@ -190,8 +193,8 @@ STAGES = [
     },
     {   # 3라운드: 위·아래 바 2개(서로 반대 방향), 공 1개, 벽돌은 양옆에만
         "bars":  [(W // 2, H - 40, 1, "bottom"), (W // 2, 40, -1, "top")],
-        "launch": 3.6,
-        "bar_half": 80, "bar_speed": 4, "border": False,
+        "launch": 3.0,
+        "bar_half": 40, "bar_speed": 4, "border": False,
         "brick_top": 91, "brick_rows": 6,
         "brick_w": 14, "brick_h": 8, "gap": 2, "cols": 14,
         "hole": (4, 10),
@@ -200,16 +203,16 @@ STAGES = [
     {   # 4라운드: 테두리 바 2개(아래쪽 변, 위쪽 변에서 시작, 화면에선 서로 반대로 움직임), 공 1개, 벽 없음
         "bars":  [(540, 0, 1, "border"), (108, 0, 1, "border")],
         "launch": 2.8,
-        "bar_half": 108, "bar_speed": 5, "border": True,
+        "bar_half": 80, "bar_speed": 5, "border": True,
         "brick_top": 81, "brick_rows": 8,
         "brick_w": 14, "brick_h": 8, "gap": 2, "cols": 5,
         "hole": None,
         "top_open": False,
     },
-    {   # 5라운드: 한 변을 꽉 채우는 긴 바 1개가 테두리를 돎, 공 1개, 벽 없음 (선택 과제)
+    {   # 5라운드: 테두리 바 1개, 공 1개, 벽 없음
         "bars":  [(540, 0, 1, "border")],
         "launch": 2.8,
-        "bar_half": 108, "bar_speed": 5, "border": True,
+        "bar_half": 80, "bar_speed": 5, "border": True,
         "brick_top": 81, "brick_rows": 8,
         "brick_w": 14, "brick_h": 8, "gap": 2, "cols": 5,
         "hole": None,
@@ -220,13 +223,13 @@ STAGES = [
 # == 도우미 함수 ==
 # 벽돌 만들기: 라운드 번호를 받아서 그 라운드 설정대로 벽돌 목록을 돌려줌
 def make_bricks(n):
-    # 이 라운드의 설정 가져오기
+    # config(configuration) / 이 라운드의 설정 가져오기
     cfg = STAGES[n - 1]
-    # 벽돌 크기, 간격, 칸 수를 짧은 이름으로 꺼내기
+    # 벽돌 크기, 간격, 칸 수를 짧은 이름으로 꺼내기 / brick width, brick height, gap, columns
     bw, bh, gap, cols = cfg["brick_w"], cfg["brick_h"], cfg["gap"], cfg["cols"]
     # 비워 둘 칸 범위 (없으면 None)
     hole = cfg["hole"]
-    # 벽돌 한 줄의 전체 가로 길이 (벽돌 크기 x 개수 + 사이 간격 x (개수-1))
+    # 벽돌 한 줄의 전체 가로 길이 (벽돌 크기 x 개수 + 사이 간격 x (개수-1)) / 구하는 이유 : 가운데 정렬
     total = cols * bw + (cols - 1) * gap
     # 한 줄이 화면 가운데에 오도록 시작 x 구하기 (양옆 여백이 같아짐)
     left = (W - total) // 2
@@ -278,10 +281,10 @@ def respawn_ball(n, bars):
         px, py = path_point(e * SIDE + t)
         # 위쪽/아래쪽 변: 바에서 14칸 띄워서, 세로로 나가고 가로로 살짝 기움
         if e == 0 or e == 2:
-            return [px, py + AWAY[e] * 14, side, AWAY[e] * fwd]
+            return [px, py + INWARD[e] * 14, side, INWARD[e] * fwd]
         # 왼쪽/오른쪽 변: 바에서 14칸 띄워서, 가로로 나가고 세로로 살짝 기움
         else:
-            return [px + AWAY[e] * 14, py, AWAY[e] * fwd, side]
+            return [px + INWARD[e] * 14, py, INWARD[e] * fwd, side]
     # 보통 라운드: 아래 바 바로 위(14칸)에서 위로 나가고 옆으로 살짝 기움
     return [bar[0], bar[1] - 14, side, -fwd]
 
@@ -429,7 +432,7 @@ while True:
                 ball[0] += ball[2]
                 ball[1] += ball[3]
 
-                # ----- 테두리 라운드: 벽이 없고, 바에만 튕김 -----
+                # ----- 4,5 라운드: 벽이 없고, 바에만 튕김 -----
                 if cfg["border"]:
                     # 화면 밖으로 나가면 놓친 것
                     if ball[0] < 0 or ball[0] > W or ball[1] < 0 or ball[1] > H:
@@ -444,13 +447,13 @@ while True:
                                 # 위/아래 변 바는 세로(0), 왼쪽/오른쪽 변 바는 가로(1)로 튕김
                                 axis = 0 if (edge == 0 or edge == 2) else 1
                                 # 바에서 멀어지는 방향
-                                away = AWAY[edge]
+                                away = INWARD[edge]
                                 # 공이 바 쪽으로 오는 중인지 확인할 속도 번호 (세로면 3, 가로면 2)
                                 n = 3 if axis == 0 else 2
                                 # 바 쪽으로 오던 공만 튕기기 (속도 부호가 away와 반대면 오는 중)
                                 if ball[n] * away < 0:
                                     # 바가 이 변에서 화면상 움직인 방향 = (시계/반시계) x (변의 시계 방향)
-                                    bounce_off_bar(ball, axis, away, bar_lat[i] * TANG[edge])
+                                    bounce_off_bar(ball, axis, away, bar_lat[i] * CW_DIR[edge])
 
                 # ----- 보통 라운드: 벽에 튕기고, 위/아래 바에 튕김 -----
                 else:
@@ -562,7 +565,10 @@ while True:
         # 1/60초만큼 처리했으니 통에서 빼기 (상태 상관없이 항상)
         acc -= STEP
 
-    # --- 화면 그리기 ---
+
+
+
+    # == 화면 그리기 == 
     # 지금 라운드의 설정 (벽돌/바 크기를 그릴 때 사용)
     cfg = STAGES[stage - 1]
     bw, bh = cfg["brick_w"], cfg["brick_h"]
