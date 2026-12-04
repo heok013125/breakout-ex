@@ -136,11 +136,11 @@ def border_rects(s, half):
         spans.append((lo, hi))
     # 구간마다, 변마다 겹치는 부분을 네모로 만들기
     for a, b in spans:
-        for e in range(4):
+        for edge in range(4):
             # 이 변이 차지하는 길 구간
-            ea, eb = e * SIDE, (e + 1) * SIDE
+            edge_start, edge_end = edge * SIDE, (edge + 1) * SIDE
             # 바 구간과 이 변 구간이 겹치는 부분
-            lo2, hi2 = max(a, ea), min(b, eb)
+            lo2, hi2 = max(a, edge_start), min(b, edge_end)
             # 안 겹치면 다음 변으로
             if lo2 >= hi2:
                 continue
@@ -148,10 +148,9 @@ def border_rects(s, half):
             x1, y1 = path_point(lo2)
             x2, y2 = path_point(hi2)
             # 바 두께(위아래/양옆 6칸씩)를 붙여서 네모로 저장
-            rects.append((e, (min(x1, x2) - 6, min(y1, y2) - 6,
-                              max(x1, x2) + 6, max(y1, y2) + 6)))
+            rects.append((edge, (min(x1, x2) - 6, min(y1, y2) - 6,
+                                 max(x1, x2) + 6, max(y1, y2) + 6)))
     return rects
-
 # == 벽돌 색 설정 ==
 # 줄마다 다른 색 (줄이 색 개수보다 많으면 처음 색부터 다시 반복)
 ROW_COLORS = [(230, 80, 80), (240, 160, 60), (240, 220, 80), (90, 200, 120)]
@@ -170,7 +169,7 @@ ROW_COLORS = [(230, 80, 80), (240, 160, 60), (240, 220, 80), (90, 200, 120)]
 # brick_w/h  : 벽돌 하나의 가로/세로 크기
 # gap        : 벽돌 사이 간격
 # cols       : 한 줄에 들어가는 벽돌 칸 수 (벽돌 덩어리는 화면 가운데에 자동으로 맞춰짐)
-# hole       : 벽돌 비워 둘 칸 범위 (시작칸, 끝칸). (4, 10)이면 4~9번 칸을 비움. None이면 안 비움
+# hole       : 벽돌 비워 둘 칸 범위 (시작칸, 끝칸). (4, 10)이면 4~9번 칸을 비움. None이면 안 비움(채움)
 # top_open   : True면 천장이 뚫려 있어서 위로 나간 공은 놓친 것
 STAGES = [
     {   # 1라운드: 바 1개, 공 1개
@@ -219,7 +218,6 @@ STAGES = [
         "top_open": False,
     },
 ]
-
 # == 도우미 함수 ==
 # 벽돌 만들기: 라운드 번호를 받아서 그 라운드 설정대로 벽돌 목록을 돌려줌
 def make_bricks(n):
@@ -229,14 +227,16 @@ def make_bricks(n):
     bw, bh, gap, cols = cfg["brick_w"], cfg["brick_h"], cfg["gap"], cfg["cols"]
     # 비워 둘 칸 범위 (없으면 None)
     hole = cfg["hole"]
+    # 벽돌 줄 수, 첫 줄의 y 높이 / row count, top
+    row_count, top = cfg["brick_rows"], cfg["brick_top"]
     # 벽돌 한 줄의 전체 가로 길이 (벽돌 크기 x 개수 + 사이 간격 x (개수-1)) / 구하는 이유 : 가운데 정렬
     total = cols * bw + (cols - 1) * gap
     # 한 줄이 화면 가운데에 오도록 시작 x 구하기 (양옆 여백이 같아짐)
     left = (W - total) // 2
-    # 벽돌을 담을 빈 상자
+    # 벽돌의 x좌표, y좌표, 줄번호를 담을 빈 리스트
     result = []
     # 줄 번호: 0, 1, 2 ...
-    for row in range(cfg["brick_rows"]):
+    for row in range(row_count):
         # 칸 번호: 0, 1, ... cols-1
         for col in range(cols):
             # 비워 두는 칸이면 벽돌을 안 만들고 다음 칸으로
@@ -245,29 +245,30 @@ def make_bricks(n):
             # 벽돌 왼쪽 위 x: 칸이 늘수록 오른쪽으로
             x = left + col * (bw + gap)
             # 벽돌 왼쪽 위 y: 줄이 늘수록 아래로
-            y = cfg["brick_top"] + row * (bh + gap)
+            y = top + row * (bh + gap)
             # [x, y, 줄번호] 저장 (줄번호는 색 고를 때 사용)
             result.append([x, y, row])
     return result
 
 # 바 만들기: 설정표에서 복사본을 만들어서 돌려줌 (원본이 안 바뀌게)
 def make_bars(n):
-    return [list(b) for b in STAGES[n - 1]["bars"]]
+    return [list(i) for i in STAGES[n - 1]["bars"]]
 
-# 공이 나올 때 옆으로 기우는 정도 (속력의 몇 %를 옆으로 보낼지)
-# 0이면 똑바로, 0.2면 약 11도, 0.5면 약 30도
-LAUNCH_SIDE = 0.2
+# 공이 나올 때 옆으로 기우는 정도
+# 0이면 똑바로, 0.5면 약 30도
+LAUNCH_SIDE = 0.5
 
 # 공 만들기: 첫 번째 바 바로 앞에서, 바 앞쪽으로 살짝 기울어져 날아가는 공 하나를 돌려줌
 # (라운드 처음 시작할 때, 공을 놓친 뒤 둘 다 이 함수를 씀)
+# x좌표, y좌표, 옆으로 가는 속도, 앞으로 가는 속도 반환
 def respawn_ball(n, bars):
     # 이 라운드의 설정과 공이 나올 때의 속도
     cfg = STAGES[n - 1]
-    sp = cfg["launch"]
+    speed = cfg["launch"]
     # 옆으로 가는 속도: 왼쪽/오른쪽 중 랜덤으로, 속력의 LAUNCH_SIDE만큼만
-    side = random.choice([-1, 1]) * sp * LAUNCH_SIDE
-    # 앞쪽으로 가는 속도: 전체 속력이 sp로 그대로 유지되게 나머지로 계산
-    fwd = (sp * sp - side * side) ** 0.5
+    side = random.choice([-1, 1]) * speed * LAUNCH_SIDE
+    # 앞쪽으로 가는 속도: 전체 속력이 speed로 그대로 유지되게 나머지로 계산
+    fwd = (speed * speed - side * side) ** 0.5
     # 첫 번째 바 (보통 라운드에선 아래 바, 테두리 라운드에선 첫 번째 테두리 바)
     bar = bars[0]
     # 테두리 라운드: 바가 있는 변의 안쪽 방향으로 나감
@@ -294,17 +295,22 @@ def respawn_ball(n, bars):
 # lat : 바가 화면에서 움직이는 방향 부호 (-1, 0, +1) / 0이면 안 움직임
 def bounce_off_bar(ball, axis, away, lat):
     # 공의 속력 (가로 속도와 세로 속도를 합친 길이, 튕겨도 이건 그대로)
-    sp = (ball[2] ** 2 + ball[3] ** 2) ** 0.5
+    speed = (ball[2] ** 2 + ball[3] ** 2) ** 0.5
     # n: 바에서 멀어지는 쪽 속도 번호 / t: 바를 따라가는 쪽 속도 번호
     if axis == 0:
-        n, t = 3, 2
+        n = 3
+        t = 2
     else:
-        n, t = 2, 3
+        n = 2
+        t = 3
     # 바가 움직이고 있으면, 바를 따라가는 속도를 바 이동 방향으로 (속력의 80%)
     if lat != 0:
-        ball[t] = lat * 0.8 * sp
+        ball[t] = lat * 0.8 * speed
     # 바에서 멀어지는 속도는 남은 속력으로 (속력이 변하지 않게)
-    ball[n] = away * max(0.0, sp * sp - ball[t] * ball[t]) ** 0.5
+    ball[n] = away * max(0.0, speed * speed - ball[t] * ball[t]) ** 0.5
+
+
+
 
 # == 게임 처음 상태 ==
 # 게임을 시작할 때 목숨 개수
