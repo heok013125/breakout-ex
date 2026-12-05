@@ -49,6 +49,9 @@ def btn(pin):
 LEFT, RIGHT = btn(board.D27), btn(board.D23)
 # A 버튼 (시작 / 선택 / 다음 라운드 / 메뉴로 돌아가기)
 RESET = btn(board.D5)
+# B 버튼 (일시정지)
+PAUSE_BTN = btn(board.D6)
+
 
 # == 도화지 준비 ==
 # 240x240 크기의 빈 도화지
@@ -91,7 +94,7 @@ INWARD = [1, -1, -1, 1]
 CW_DIR = [1, 1, -1, -1]
 
 # 길 위의 거리 s를 화면 좌표 (x, y)로 바꾸는 함수
-# s=0은 왼쪽 위 모서리, 시계 방향으로 갈수록 s가 커짐
+# s=0은 왼쪽 위 모서리, s가 늘면 시계 방향, 줄면 반시계 방향
 # 위쪽 변(0) > 오른쪽 변(1) > 아래쪽 변(2) > 왼쪽 변(3)
 def path_point(s):
     # 한 바퀴 넘어가면 처음으로 돌아오게
@@ -277,7 +280,13 @@ def respawn_ball(n, bars):
         s = bar[0] % PERIM
         e = int(s // SIDE)
         # 그 변 위에서 어디쯤인지 (모서리에서 20칸 이상 떨어지게 잡아서 L자 날개에 안 끼게)
-        t = max(20, min(SIDE - 20, s - e * SIDE))
+        t = s - e * SIDE
+        # 한쪽 모서리에 20칸보다 가까우면 20으로
+        if t < 20:
+            t = 20
+        # 반대쪽 모서리에 20칸보다 가까우면 SIDE - 20으로
+        elif t > SIDE - 20:
+            t = SIDE - 20
         # 그 위치의 화면 좌표
         px, py = path_point(e * SIDE + t)
         # 위쪽/아래쪽 변: 바에서 14칸 띄워서, 세로로 나가고 가로로 살짝 기움
@@ -312,17 +321,16 @@ def bounce_off_bar(ball, axis, away, lat):
 
 
 
+
 # == 게임 처음 상태 ==
 # 게임을 시작할 때 목숨 개수
 START_LIFE = 5
-# 점수
-score = 0
 # 지금 라운드 번호
 stage = 1
 # 선택 화면에서 가리키고 있는 라운드 번호
 cursor = 1
 # 지금 게임 상태:
-# "TITLE"(제목 화면) / "SELECT"(라운드 고르기) / "PLAY"(하는 중)
+# "TITLE"(제목 화면) / "SELECT"(라운드 고르기) / "PLAY"(하는 중) / "PAUSE"(일시정지)
 # "CLEAR"(라운드 클리어) / "ALLCLEAR"(전부 클리어) / "OVER"(끝)
 state = "TITLE"
 # 바 목록
@@ -332,9 +340,8 @@ balls = [respawn_ball(stage, bars)]
 # 벽돌 목록
 bricks = make_bricks(stage)
 
-# == 버튼 "눌린 순간" 확인 준비 ==
-# 지난번 확인 때 버튼이 눌려 있었는지 (처음엔 다 안 눌린 걸로)
-a_prev = l_prev = r_prev = False
+# 지난번 확인 때 버튼이 눌려 있었는지 체크 (처음엔 다 안 눌린 걸로)
+l_prev = r_prev = a_prev = b_prev = False
 
 # == 시간 재기 준비 ==
 # 지난번에 시계를 본 시각
@@ -346,7 +353,7 @@ STEP = 1 / 60
 
 # == 게임 무한 반복 ==
 while True:
-    # --- 시간이 얼마나 지났나 재기 ---
+    # 시간이 얼마나 지났나 재기 
     # 지금 시각
     now = time.monotonic()
     # 지난번부터 흐른 시간을 통에 넣기
@@ -366,17 +373,21 @@ while True:
         # 지금 라운드의 바 길이 절반
         bar_half = cfg["bar_half"]
 
-        # --- 버튼이 "안 눌려 있다가 이번에 눌린 순간"인지 확인 ---
+        # --- 버튼이 "안 눌려 있다가 이번에 눌린 순간"인지 확인 --- 
         # 지금 눌려 있는지 (누르면 value가 False라서 not을 붙임)
         a_now = not RESET.value
+        b_now = not PAUSE_BTN.value
         l_now = not LEFT.value
         r_now = not RIGHT.value
+        
         # 지금은 눌렸고 + 지난번엔 안 눌렸으면 "방금 눌렀다" (한 번만 True)
         a_pressed = a_now and not a_prev
+        b_pressed = b_now and not b_prev
         l_pressed = l_now and not l_prev
         r_pressed = r_now and not r_prev
+
         # 지금 상태를 다음 확인 때 쓰려고 저장
-        a_prev, l_prev, r_prev = a_now, l_now, r_now
+        a_prev, l_prev, r_prev, b_prev = a_now, l_now, r_now, b_now
 
         # ===== 제목 화면: A 누르면 라운드 선택으로 =====
         if state == "TITLE":
@@ -395,40 +406,59 @@ while True:
             if a_pressed:
                 stage = cursor
                 life = START_LIFE
-                score = 0
                 bars = make_bars(stage)
-                # 공은 바를 먼저 만든 다음에 바 앞에서 생성
+                # 바를 먼저 만든 다음에 공을 바 앞에 생성
                 balls = [respawn_ball(stage, bars)]
                 bricks = make_bricks(stage)
                 state = "PLAY"
 
-        # ===== 게임 하는 중 =====
+        # ===== 게임 하는 중 ====
         elif state == "PLAY":
+            # B 누르면 일시정지 (이번 스텝은 그대로 끝까지 계산됨)
+            if b_pressed:
+                state = "PAUSE"
+
             # 바 움직이기: 입력을 -1(왼쪽), 0(없음), +1(오른쪽)로 바꾸기
             move = 0
             if l_now:
                 move -= 1
             if r_now:
                 move += 1
-            # 바마다 "이번에 화면에서 어느 쪽으로 움직였나"를 담을 목록 (-1, 0, +1)
+
+            # 바마다 "이번에 어느 쪽으로 움직였나"를 담을 리스트 (-1, 0, +1)
+            # 보통 라운드: 화면 방향 (왼쪽 -1, 오른쪽 +1)
+            # 테두리 라운드: 길을 따라 도는 방향 (시계 방향 +1, 반시계 -1)
+            # 안 움직이면 둘 다 0
             bar_lat = []
+
             for bar in bars:
-                # 테두리 라운드: 오른쪽(+1)이면 반시계 = 거리 s가 줄고, 왼쪽(-1)이면 시계 = s가 늚
+                # 테두리 바 쓰는 라운드: 오른쪽(+1)이면 반시계 = 거리 s가 줄고, 왼쪽(-1)이면 시계 = s가 늚
                 if cfg["border"]:
                     # 한 바퀴를 넘어가면 처음으로 돌아오게 % PERIM (bar[2]는 방향부호)
                     bar[0] = (bar[0] - move * cfg["bar_speed"] * bar[2]) % PERIM
                     # s가 늘면 +1, 줄면 -1, 안 움직이면 0
                     bar_lat.append(-move * bar[2])
+
                 # 보통 라운드: 바마다 방향부호(bar[2])를 곱해서 좌우로 이동
                 else:
                     # 움직이기 전 위치 기억
                     old_x = bar[0]
                     bar[0] += move * cfg["bar_speed"] * bar[2]
                     # 바가 화면 밖으로 못 나가게 (바 길이만큼 안쪽까지만)
-                    bar[0] = max(bar_half, min(W - bar_half, bar[0]))
+                    # 왼쪽 끝을 넘으면 왼쪽 끝으로
+                    if bar[0] < bar_half:
+                        bar[0] = bar_half
+                    # 오른쪽 끝을 넘으면 오른쪽 끝으로
+                    elif bar[0] > W - bar_half:
+                        bar[0] = W - bar_half
                     # 실제로 움직인 방향 (벽 끝에 막혀서 못 움직였으면 0)
                     diff = bar[0] - old_x
-                    bar_lat.append((diff > 0) - (diff < 0))
+                    if diff > 0:
+                        bar_lat.append(1)
+                    elif diff < 0:
+                        bar_lat.append(-1)
+                    else:
+                        bar_lat.append(0)
 
             # 이번 스텝에 놓친 공들을 모아 둘 상자
             lost = []
@@ -524,8 +554,6 @@ while True:
 
                         # 맞은 벽돌 지우기
                         bricks.remove(b)
-                        # 점수 +1
-                        score += 1
                         # 한 번에 벽돌 하나만 처리
                         break
 
@@ -551,6 +579,16 @@ while True:
                 else:
                     balls = [respawn_ball(stage, bars)]
 
+        # ===== 일시정지: B 누르면 이어서 하기, A 누르면 라운드 선택으로 =====
+        elif state == "PAUSE":
+            # 이어서 하기 (공, 바, 벽돌은 멈춘 그대로)
+            if b_pressed:
+                state = "PLAY"
+            # 나가기 (선택 화면에서 방금 하던 라운드를 가리키게 해 두기)
+            elif a_pressed:
+                cursor = stage
+                state = "SELECT"
+
         # ===== 라운드 클리어: A 누르면 다음 라운드 =====
         elif state == "CLEAR":
             if a_pressed:
@@ -571,10 +609,7 @@ while True:
         # 1/60초만큼 처리했으니 통에서 빼기 (상태 상관없이 항상)
         acc -= STEP
 
-
-
-
-    # == 화면 그리기 == 
+    # == 화면 그리기 ==
     # 지금 라운드의 설정 (벽돌/바 크기를 그릴 때 사용)
     cfg = STAGES[stage - 1]
     bw, bh = cfg["brick_w"], cfg["brick_h"]
@@ -624,8 +659,8 @@ while True:
         # 조작 안내
         center_text(170, "< > MOVE    A: START")
 
-    # 게임 하는 중 화면
-    elif state == "PLAY":
+    # 게임 하는 중 / 일시정지 화면 (일시정지일 때도 멈춘 게임 화면을 그대로 보여줌)
+    elif state == "PLAY" or state == "PAUSE":
         # 벽돌 그리기 (줄 번호를 색 개수로 나눈 나머지로 색 고르기)
         for b in bricks:
             draw.rectangle((b[0], b[1], b[0] + bw, b[1] + bh),
@@ -644,21 +679,26 @@ while True:
         for ball in balls:
             draw.ellipse((ball[0] - 6, ball[1] - 6, ball[0] + 6, ball[1] + 6),
                          fill=(255, 200, 0))
-        # 왼쪽 위에 라운드, 점수, 목숨 쓰기
-        draw.text((8, 8), f"STAGE {stage}  SCORE {score}  LIFE {life}",
+        # 왼쪽 위에 라운드, 목숨 쓰기
+        draw.text((8, 8), f"STAGE {stage}  LIFE {life}",
                   fill=(255, 255, 255))
+        # 일시정지면 가운데에 안내 박스 (뒤의 벽돌이 글씨를 가리지 않게 배경을 먼저 칠함)
+        if state == "PAUSE":
+            draw.rectangle((30, 85, 210, 155), fill=(10, 10, 25),
+                           outline=(255, 200, 0), width=2)
+            center_text(93, "PAUSED", FONT_MID)
+            center_text(122, "B: RESUME")
+            center_text(138, "A: MENU")
 
     # 라운드 클리어 화면
     elif state == "CLEAR":
         center_text(105, "STAGE CLEAR!")
-        center_text(125, f"SCORE {score}")
-        center_text(145, "PRESS A FOR NEXT")
+        center_text(125, "PRESS A FOR NEXT")
 
     # 전부 클리어 화면
     elif state == "ALLCLEAR":
         center_text(105, "ALL CLEAR!")
-        center_text(125, f"SCORE {score}")
-        center_text(145, "PRESS A FOR MENU")
+        center_text(125, "PRESS A FOR MENU")
 
     # 게임 오버 화면
     elif state == "OVER":
