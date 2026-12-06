@@ -116,7 +116,7 @@ def path_point(s):
     else:
         return (M, H - M - t)
 
-# 테두리 바가 차지하는 네모들을 돌려주는 함수 ([(변 번호, (x1, y1, x2, y2)), ...])
+# 테두리 바가 차지하는 네모들을 돌려주는 함수 ([(변 번호, (x1, y1, x2, y2)), ...]) / 가로가 x1~x2, 세로가 y1~y2인 네모
 # s: 바 가운데의 거리, half: 바 길이의 절반
 # 모서리에 걸치면 변마다 네모가 하나씩 나와서 ㄱ자 모양이 됨
 def border_rects(s, half):
@@ -470,13 +470,14 @@ while True:
 
                 # ----- 4,5 라운드: 벽이 없고, 바에만 튕김 -----
                 if cfg["border"]:
-                    # 화면 밖으로 나가면 놓친 것
+                    # 화면 밖으로 나가면 놓친 것이므로 continue
                     if ball[0] < 0 or ball[0] > W or ball[1] < 0 or ball[1] > H:
                         lost.append(ball)
                         continue
                     # 바마다 (i: 몇 번째 바인지)
                     for i, bar in enumerate(bars):
                         # 바가 차지하는 네모들과 겹치는지 검사 (모서리면 네모가 2개)
+                        # border_rects는 ([(변 번호, (x1, y1, x2, y2)), ...]) / 가로가 x1~x2, 세로가 y1~y2인 네모
                         for edge, r in border_rects(bar[0], bar_half):
                             if (ball[0] + 6 > r[0] and ball[0] - 6 < r[2] and
                                 ball[1] + 6 > r[1] and ball[1] - 6 < r[3]):
@@ -484,11 +485,11 @@ while True:
                                 axis = 0 if (edge == 0 or edge == 2) else 1
                                 # 바에서 멀어지는 방향
                                 away = INWARD[edge]
-                                # 공이 바 쪽으로 오는 중인지 확인할 속도 번호 (세로면 3, 가로면 2)
+                                # 공이 바 쪽으로 오는 중인지 확인할 속도 번호 / 세로면 3(ball[3]=vy), 가로면 2(ball[2]=vx)
                                 n = 3 if axis == 0 else 2
                                 # 바 쪽으로 오던 공만 튕기기 (속도 부호가 away와 반대면 오는 중)
                                 if ball[n] * away < 0:
-                                    # 바가 이 변에서 화면상 움직인 방향 = (시계/반시계) x (변의 시계 방향)
+                                    # 바가 이 변에서 화면상 움직인 방향 = bar_lat[i](왼쪽 버튼=시계 방향이면 1 / 오른쪽 버튼=반시계 방향이면 -1) x CW_DIR[edge](변의 시계 방향)
                                     bounce_off_bar(ball, axis, away, bar_lat[i] * CW_DIR[edge])
 
                 # ----- 보통 라운드: 벽에 튕기고, 위/아래 바에 튕김 -----
@@ -500,7 +501,7 @@ while True:
                     elif ball[0] >= W - 6:
                         ball[2] = -abs(ball[2])
 
-                    # 천장이 뚫려 있는 라운드: 위로 나가면 놓친 것
+                    # 천장이 뚫려 있는 라운드: 위로 나가면 놓친 것이므로 continue
                     if cfg["top_open"]:
                         if ball[1] < 6:
                             lost.append(ball)
@@ -517,7 +518,7 @@ while True:
 
                     # 바에 맞았는지 검사 (i: 몇 번째 바인지)
                     for i, bar in enumerate(bars):
-                        # 세로 거리 < 12(바 두께 + 공 반지름), 가로 거리 < 바 길이 + 공 반지름
+                        # 세로 거리 < 12(바 두께(=6) + 공 반지름(=6)), 가로 거리 < 바 길이의 절반 + 공 반지름(=6)
                         if abs(ball[1] - bar[1]) < 12 and abs(ball[0] - bar[0]) < bar_half + 6:
                             # 아래 바는 공을 위로(-1), 위 바는 공을 아래로(+1) 보냄
                             away = -1 if bar[3] == "bottom" else 1
@@ -532,23 +533,27 @@ while True:
                     if (ball[0] + 6 > b[0] and ball[0] - 6 < b[0] + bw and
                         ball[1] + 6 > b[1] and ball[1] - 6 < b[1] + bh):
 
-                        # 벽돌 가운데 좌표
+                        # 벽돌 가운데 좌표 (b[0],b[1]은 벽돌 왼쪽 위 모서리 x,y 좌표)
                         cx = b[0] + bw / 2
                         cy = b[1] + bh / 2
                         # 공이 벽돌 가운데에서 가로/세로로 얼마나 떨어졌는지 (벽돌 크기로 나눠서 공평하게 비교)
                         dx = (ball[0] - cx) / (bw / 2 + 6)
                         dy = (ball[1] - cy) / (bh / 2 + 6)
 
-                        # 옆면에 맞은 경우: 가로 방향을 바꿈
+                        # 옆면에 맞은 경우(dx의 절댓값이 더 큰 경우=비율상 공의 중심이 벽돌의 중심까지의 가로 길이가 세로 길이보다 길 때): 가로 방향을 바꿈
                         if abs(dx) > abs(dy):
+                            # 공이 벽돌의 오른쪽에 있었을 경우(왼쪽에서 오른쪽으로 오고 있었을 경우) 진행방향을 오른쪽으로
                             if ball[0] > cx:
                                 ball[2] = abs(ball[2])
+                            # 공이 벽돌의 왼쪽에 있었을 경우(오른쪽에서 왼쪽으로 오고 있었을 경우) 진행방향을 왼쪽으로
                             else:
                                 ball[2] = -abs(ball[2])
                         # 위·아래 면에 맞은 경우: 세로 방향을 바꿈
                         else:
+                            # 공이 벽돌의 아래에 있었을 경우(아래쪽에서 위쪽으로 오고 있었을 경우) 진행방향을 아래쪽으로
                             if ball[1] > cy:
                                 ball[3] = abs(ball[3])
+                            # 공이 벽돌의 위에 있었을 경우(위쪽에서 아래쪽으로 오고 있었을 경우) 진행방향을 위쪽으로
                             else:
                                 ball[3] = -abs(ball[3])
 
@@ -575,7 +580,7 @@ while True:
                 # 목숨이 다 떨어지면 게임 끝
                 if life <= 0:
                     state = "OVER"
-                # 아니면 지금 바 앞에서 공 하나를 새로 만들기 (벽돌은 그대로)
+                # 목숨이 남아 있으면 지금 바 앞에서 공 하나를 새로 만들기 (벽돌은 그대로)
                 else:
                     balls = [respawn_ball(stage, bars)]
 
@@ -609,6 +614,7 @@ while True:
         # 1/60초만큼 처리했으니 통에서 빼기 (상태 상관없이 항상)
         acc -= STEP
 
+
     # == 화면 그리기 ==
     # 지금 라운드의 설정 (벽돌/바 크기를 그릴 때 사용)
     cfg = STAGES[stage - 1]
@@ -620,15 +626,17 @@ while True:
 
     # 제목 화면
     if state == "TITLE":
-        # 게임 제목 (두 줄)
-        center_text(60, "BRICK", FONT_BIG, fill=(255, 200, 0))
-        center_text(100, "BREAKER", FONT_BIG, fill=(255, 200, 0))
+        # 게임 제목 (세 줄)
+        center_text(40, "BRICK", FONT_BIG, fill=(255, 200, 0))
+        center_text(78, "BREAKER", FONT_BIG, fill=(255, 200, 0))
+        center_text(116, "EX", FONT_BIG, fill=(230, 80, 80))
+
         # 시작 안내
-        center_text(170, "PRESS A TO START", FONT_MID)
+        center_text(180, "PRESS A TO START", FONT_MID)
 
     # 라운드 선택 화면
     elif state == "SELECT":
-        # 위쪽 제목
+        # 위쪽 제목  
         center_text(40, "SELECT STAGE", FONT_MID)
         # 라운드 개수
         n = len(STAGES)
@@ -662,6 +670,7 @@ while True:
     # 게임 하는 중 / 일시정지 화면 (일시정지일 때도 멈춘 게임 화면을 그대로 보여줌)
     elif state == "PLAY" or state == "PAUSE":
         # 벽돌 그리기 (줄 번호를 색 개수로 나눈 나머지로 색 고르기)
+        # b[0]은 x좌표, b[1]은 y좌표, b[2]는 줄 번호
         for b in bricks:
             draw.rectangle((b[0], b[1], b[0] + bw, b[1] + bh),
                            fill=ROW_COLORS[b[2] % len(ROW_COLORS)])
@@ -675,7 +684,7 @@ while True:
             else:
                 draw.rectangle((bar[0] - bar_half, bar[1] - 6,
                                 bar[0] + bar_half, bar[1] + 6), fill=(0, 220, 140))
-        # 공 그리기 (반지름 6칸 동그라미)
+        # 공 그리기 (반지름 6칸 동그라미 / 충돌 판정은 정사각형처럼 생각)
         for ball in balls:
             draw.ellipse((ball[0] - 6, ball[1] - 6, ball[0] + 6, ball[1] + 6),
                          fill=(255, 200, 0))
@@ -705,7 +714,7 @@ while True:
         center_text(114, "GAME OVER")
         center_text(136, "PRESS A FOR MENU")
 
-    # 다 그린 도화지를 화면으로 보내기 (이게 없으면 화면에 안 나옴)
+    # 다 그린 도화지를 화면으로 보내기 (*이게 없으면 화면에 안 나옴)
     disp.image(img)
 
     # 1초에 FPS번만 그리도록 남은 시간만큼 쉬기
